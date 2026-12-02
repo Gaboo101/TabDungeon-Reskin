@@ -236,7 +236,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   
   if (request.action === 'getSessionStats') {
-    getSessionData(sendResponse);
+    getSessionData(sendResponse).catch(error => {
+      console.error('[TabDungeon] Could not load session stats:', error);
+      sendResponse({ success: false, error: error.message || 'Could not load session stats.' });
+    });
     return true;
   }
   
@@ -251,12 +254,25 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   
   if (request.action === 'getAllTabs') {
-    getAllTabsInfo(sendResponse);
+    getAllTabsInfo(sendResponse).catch(error => {
+      console.error('[TabDungeon] Could not load open tabs:', error);
+      sendResponse({ success: false, error: error.message || 'Could not load open tabs.' });
+    });
     return true;
   }
   if (request.action === 'openDeckManager') {
-    chrome.tabs.create({ url: chrome.runtime.getURL('deck-manager/deck-manager.html') });
-    return false;
+    try {
+      chrome.tabs.create({ url: chrome.runtime.getURL('deck-manager/deck-manager.html') })
+        .then(() => sendResponse({ success: true }))
+        .catch(error => {
+          console.error('[TabDungeon] Could not open Deck Manager:', error);
+          sendResponse({ success: false, error: error.message || 'Could not open Deck Manager.' });
+        });
+    } catch (error) {
+      console.error('[TabDungeon] Could not open Deck Manager:', error);
+      sendResponse({ success: false, error: error.message || 'Could not open Deck Manager.' });
+    }
+    return true;
   }
   if (request.action === 'scoreRelevance') {
     getDeckModels().then(models => sendResponse({

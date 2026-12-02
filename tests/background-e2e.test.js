@@ -31,7 +31,7 @@ async function boot(pageKey, shared = null) {
   globalThis.chrome = {
     runtime: { onMessage: reg('msg'), onStartup: reg('startup'), onInstalled: reg('installed'), sendMessage: () => Promise.resolve(), getURL: p => p },
     tabs: { onActivated: reg('activated'), onUpdated: reg('updated'), onRemoved: reg('removed'), onCreated: reg('created'),
-      query: async () => [{ id: 1, windowId: 1, active: true, url }], get: async id => ({ id, windowId: 1, active: true, url }), create: () => {} },
+      query: async () => [{ id: 1, windowId: 1, active: true, url }], get: async id => ({ id, windowId: 1, active: true, url }), create: async () => ({}) },
     windows: { WINDOW_ID_NONE: -1, onFocusChanged: reg('focus'), getLastFocused: async () => ({ id: 1 }) },
     idle: { onStateChanged: reg('idle') }, alarms: { create: () => {}, onAlarm: reg('alarm') },
     scripting: { executeScript: async () => [{ result: pages[pageKey] }] },
@@ -103,4 +103,14 @@ test('scoreRelevance message handler responds', async () => {
   });
   assert.equal(response?.success, true);
   assert.equal(response.result.label, 'related');
+});
+
+test('openDeckManager acknowledges the side-panel request', async () => {
+  const env = await boot('observer');
+  const response = await new Promise(resolve => {
+    const keepsChannelOpen = env.L.msg[0]({ action: 'openDeckManager' }, {}, resolve);
+    assert.equal(keepsChannelOpen, true);
+    setTimeout(() => resolve(null), 1000);
+  });
+  assert.deepEqual(response, { success: true });
 });

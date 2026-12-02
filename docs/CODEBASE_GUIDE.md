@@ -428,3 +428,50 @@ Tests for core behavior are in [tests/](../tests/). Background tests exercise
 the real worker with mocked Chrome APIs; source-contract tests inspect selected
 UI requirements. Passing automated tests does not mean that live Chrome system
 testing or user acceptance testing has been performed.
+
+## 13. Presentation Script: Relevance Scoring and Scheduling
+
+This script explains the two slides on relevance scoring and adaptive scheduling. The spoken lines avoid reading out the formula constants; point to them on the slides when useful.
+
+### Slide 1: Relevance Scoring and Model Approach
+
+**[Show the relevance-scoring flow.]**
+
+“This slide shows how TabDungeon estimates whether the active page is related to a study deck. It does not judge a page as productive or distracting. It compares page metadata with the deck’s flashcard content.”
+
+“The extension collects the active page’s title, description, keywords, and headings. It does not read the full page body. The deck side of the comparison comes from each card’s front and back, with the deck description and keywords included when they are available.”
+
+“The title receives extra weight in the page text, so it contributes more to the comparison than the other metadata fields.”
+
+“Before comparing the text, the scorer lowercases it, splits it into tokens, and removes short words, numbers, and common stopwords. It also applies a few simple suffix rules. These steps reduce superficial differences between page text and card text, but they are not a full linguistic stemmer.”
+
+“The system then builds TF-IDF vectors. In simple terms, terms that help distinguish one deck from its other terms receive more weight. Cosine similarity measures how closely the page vector points in the same direction as the deck vector. A higher score means more overlap with that deck’s vocabulary; it does not prove that the page is useful or that the learner has learned the topic.”
+
+“The thresholds map the score to related, uncertain, or unrelated. Uncertain is not treated as unrelated. Only a related result can earn exposure credit, and that credit is capped and used later by the scheduler.”
+
+**[Point to the dashed Naive Bayes box.]**
+
+“The Naive Bayes model is separate from runtime scoring. It is an offline comparison in the evaluation script, using similarity, dwell-time, and domain features. It is not downloaded, trained, or consulted while the extension classifies a live page.”
+
+### Slide 2: Adaptive Scheduling and Game Layer
+
+**[Show the scheduler and game-layer slide.]**
+
+“When a learner rates a card, the scheduler updates the card’s ease and repetition history. A low-recall rating resets the repetition sequence and brings the card back sooner. Successful ratings move the card along its base review schedule.”
+
+“Exposure credit can adjust the interval after a successful review. It comes from time spent on a page that is related to the deck, and the credit is capped. Browsing does not immediately rewrite the card’s due date; the credit is considered at the next review and then cleared.”
+
+“If a future exam date is set, the scheduler also applies a deadline cap. It compares the normal adjusted interval with a cap based on the time remaining before the exam, then uses the shorter interval. Without an exam date, there is no deadline cap, so the deck uses Retention Mode.”
+
+“The game layer responds to review events with separate XP, streak, level, and arena effects. It is presentation and motivation logic, not part of the interval calculation. The optional AI Guide is also separate: neither the relevance scorer nor the scheduler depends on the Guide.”
+
+“Together, these parts let the extension explain both why a page received a relevance label and how a review interval was calculated. The simulation can explore outcomes under stated assumptions, but it does not demonstrate that the system improves memory.”
+
+### Presenter Notes
+
+- The spoken script intentionally does not read numerical constants aloud. The formulas and values can remain visible on the slides.
+- Do not describe the `0.018 ms` figure on the relevance slide as a pilot result unless there is a separate, documented pilot measurement. The evaluation script times individual scorer calls on the sample rows; it does not measure the full browser workflow or establish a pilot result.
+- The scheduler accepts a bounded recall-quality value, but the side-panel buttons are Again, Hard, Good, and Easy; they do not expose every possible value in the scheduler’s internal range.
+- The exam-date cap applies only when the exam date is in the future, and it is applied when a review is calculated. Merely adding a date does not immediately rewrite existing due dates.
+- The Naive Bayes evaluation uses the bundled six-row sample, so its five-fold results are exploratory. The sample has no dwell-time column, so the evaluator supplies the same default dwell value for every row.
+- The current side-panel markup does not display an `adventure-log` element. Refer to the arena and XP/streak display; mention an adventure log only if the version being presented visibly includes one.
