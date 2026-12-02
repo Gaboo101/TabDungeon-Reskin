@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateReview, compareToStandard } from '../core/scheduler.js';
 
-test('calculateReview trace matches returned schedule values', () => {
+test('calculateReview trace matches returned schedule values', t => {
   const now = Date.UTC(2026, 0, 1);
   const card = {
     interval: 10,
@@ -24,6 +24,7 @@ test('calculateReview trace matches returned schedule values', () => {
   assert.equal(steps['interval-before-cap'].result, result.schedule.baseInterval * result.schedule.exposureMultiplier);
   assert.equal(steps['deadline-cap'].result, result.schedule.deadlineCap);
   assert.equal(steps['final-interval'].result, result.interval);
+  t.diagnostic(`Schedule: ${card.interval}d base -> ${result.baseInterval}d base -> ${result.interval.toFixed(2)}d final; credit ${card.exposureCredit} consumed; deadline cap ${result.schedule.deadlineCap.toFixed(2)}d.`);
 });
 
 test('compareToStandard returns plain SM-2 without exposure or deadline', () => {

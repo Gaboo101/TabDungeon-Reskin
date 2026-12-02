@@ -11,6 +11,8 @@ test('deck manager provides search, archive view, sorting, and customizable deck
   assert.match(managerHtml, /id="deck-search"/);
   assert.match(managerHtml, /id="deck-view"/);
   assert.match(managerHtml, /id="deck-sort"/);
+  assert.match(managerHtml, /id="prepare-showcase"/);
+  assert.match(managerSource, /showcase\/index\.html/);
   assert.match(managerSource, /DECK_COLOR_OPTIONS/);
   assert.match(managerSource, /DECK_ICON_OPTIONS/);
   assert.match(managerSource, /Short description/);

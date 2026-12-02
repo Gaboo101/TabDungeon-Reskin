@@ -27,11 +27,12 @@
 
       <section class="simulation-view active" id="relevance-view">
         <h2>Relevance calculation</h2>
+        <p class="help-text">Try sample page details against a study deck. The score estimates topic overlap; it does not judge whether the page is useful to you. Dwell time is a hypothetical input, not a timer.</p>
         <div class="simulation-grid">
-          <label>Deck<select id="relevance-deck"></select></label>
-          <label>Dwell seconds<input id="relevance-dwell" type="number" min="0" value="120"></label>
+          <label>Study deck<select id="relevance-deck"></select><small>Uses the sample decks listed here.</small></label>
+          <label>Simulated dwell (seconds)<input id="relevance-dwell" type="number" min="0" value="120"><small>Credit starts at 30 seconds and stops increasing after 120 seconds.</small></label>
         </div>
-        <label>Page title<input id="page-title" type="text" value="JavaScript tutorial for beginners"></label>
+        <label>Page title<input id="page-title" type="text" value="JavaScript tutorial for beginners"><small>Title is weighted more heavily than the other page text.</small></label>
         <label>Page description<textarea id="page-description" rows="3">Learn programming with variables, functions, and data structures.</textarea></label>
         <div class="option">
           <label><input id="include-tabs" type="checkbox"> Include currently open tabs</label>
@@ -39,34 +40,66 @@
         <div id="visit-list" class="visit-list"></div>
         <button id="run-relevance" type="button">Calculate relevance</button>
         <div id="relevance-results" class="results"></div>
+        <details class="simulation-glossary">
+          <summary>What do the relevance terms mean?</summary>
+          <dl>
+            <dt>Cosine similarity</dt><dd>A 0–1 score for overlap between page terms and the selected deck's terms. It is not a probability.</dd>
+            <dt>Related / uncertain / unrelated</dt><dd>Labels assigned by the provisional high and low score thresholds. Values between the thresholds are uncertain.</dd>
+            <dt>TF and IDF</dt><dd>Term frequency (TF) measures a term's weight in the page; inverse document frequency (IDF) gives more weight to terms that are rarer across the deck's cards.</dd>
+            <dt>Contribution</dt><dd>How much an overlapping term adds to the cosine calculation.</dd>
+            <dt>Exposure credit</dt><dd>A small bounded value from a related page and its dwell time. It can affect a card's next interval when that card is reviewed.</dd>
+          </dl>
+        </details>
       </section>
 
       <section class="simulation-view" id="scheduler-view" hidden>
         <h2>Scheduler calculation</h2>
+        <p class="help-text">Calculates one card review using the selected scenario date. The next interval and due date are calculated immediately; no real days need to pass.</p>
         <div class="simulation-grid scheduler-grid">
-          <label>Repetitions<input id="sched-repetitions" type="number" min="0" value="3"></label>
-          <label>Base interval<input id="sched-base" type="number" min="0" value="10"></label>
-          <label>Ease factor<input id="sched-ease" type="number" min="1.3" step="0.1" value="2.5"></label>
-          <label>Quality<select id="sched-quality"><option value="1">1 - Again</option><option value="3">3 - Hard</option><option value="4" selected>4 - Good</option><option value="5">5 - Easy</option></select></label>
-          <label>Exposure credit<input id="sched-credit" type="number" min="0" max="1" step="0.05" value="0.5"></label>
-          <label>Exam date<input id="sched-exam" type="date"></label>
-          <label>Today<input id="sched-today" type="date" value="2026-11-24"></label>
+          <label>Successful repetitions<input id="sched-repetitions" type="number" min="0" value="3"><small>Successful reviews before this review.</small></label>
+          <label>Base interval (days)<input id="sched-base" type="number" min="0" value="10"><small>Standard SM-2 interval before exposure adjustment.</small></label>
+          <label>Ease factor<input id="sched-ease" type="number" min="1.3" step="0.1" value="2.5"><small>Card-specific factor used to grow later intervals.</small></label>
+          <label>Recall rating<select id="sched-quality"><option value="1">1 - Again</option><option value="3">3 - Hard</option><option value="4" selected>4 - Good</option><option value="5">5 - Easy</option></select><small>Rating for this simulated review.</small></label>
+          <label>Exposure credit (0–1)<input id="sched-credit" type="number" min="0" max="1" step="0.05" value="0.5"><small>Credit accumulated from related-page exposure.</small></label>
+          <label>Deck exam date<input id="sched-exam" type="date"><small>Optional deadline shared by cards in this deck.</small></label>
+          <label>Scenario date<input id="sched-today" type="date"><small>The simulated date on which the review happens.</small></label>
         </div>
         <button id="run-scheduler" type="button">Calculate schedule</button>
         <div id="scheduler-results" class="results"></div>
+        <details class="simulation-glossary">
+          <summary>What do the scheduler terms mean?</summary>
+          <dl>
+            <dt>Repetitions</dt><dd>Number of successful reviews before this one. A low recall rating resets the repetition count.</dd>
+            <dt>Base interval</dt><dd>The interval produced by standard SM-2 before exposure credit or an exam deadline is applied.</dd>
+            <dt>Exposure-adjusted interval</dt><dd>The base interval modified by the exposure multiplier, then limited by the exam deadline if one is set.</dd>
+            <dt>Deadline cap</dt><dd>The maximum interval allowed by the deck's exam date and configured review spacing.</dd>
+            <dt>Due date</dt><dd>The scenario date plus the calculated interval. It is a calculated date, not a wait in real time.</dd>
+          </dl>
+        </details>
       </section>
 
       <section class="simulation-view" id="compare-view" hidden>
         <h2>Standard vs exposure comparison</h2>
-        <p class="help-text">Simulation encodes assumptions; feasibility evidence only. BOOST is the hypothesis being tested; at BOOST=0 the adjustment is expected to cost retention.</p>
+        <p class="help-text">This is a model-based comparison, not a study with real learners. BOOST is an assumed effect on modeled memory strength, not a measured benefit. Results are feasibility evidence only.</p>
         <div class="simulation-grid">
-          <label>BOOST<select id="compare-boost"><option value="0">0</option><option value="0.1">0.1</option><option value="0.2" selected>0.2</option><option value="0.3">0.3</option></select></label>
-          <label>Exposure profile<select id="compare-profile"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
-          <label>Horizon days<input id="compare-horizon" type="number" min="1" value="60"></label>
-          <label>Seed<input id="compare-seed" type="number" value="123456"></label>
+          <label>BOOST assumption<select id="compare-boost"><option value="0">0</option><option value="0.1">0.1</option><option value="0.2" selected>0.2</option><option value="0.3">0.3</option></select><small>Controls the modeled memory-strength effect of credit.</small></label>
+          <label>Exposure profile<select id="compare-profile"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select><small>Assumed chance and duration of related-page visits.</small></label>
+          <label>Simulation horizon (days)<input id="compare-horizon" type="number" min="1" value="60"><small>Number of simulated days.</small></label>
+          <label>Random seed<input id="compare-seed" type="number" value="123456"><small>Keep this value to reproduce the same scenario.</small></label>
         </div>
         <button id="run-compare" type="button">Run comparison</button>
         <div id="compare-results" class="results"></div>
+        <details class="simulation-glossary">
+          <summary>How should I read these comparison metrics?</summary>
+          <dl>
+            <dt>Reviews per card</dt><dd>Average simulated reviews of the card during the selected horizon.</dd>
+            <dt>Mean recall at review</dt><dd>Average modeled probability of recalling the card when a review occurs.</dd>
+            <dt>Lapses per learner</dt><dd>Average number of simulated failed recalls.</dd>
+            <dt>Predicted exam-day recall</dt><dd>Modeled probability of recall on the exam day; it is not an observed test result.</dd>
+            <dt>Exposure profile</dt><dd>Low assumes a 25% daily visit chance and 60–120s dwell; medium assumes 50% and 60–180s; high assumes 80% and 90–240s. These are scenario settings, not measured user behavior.</dd>
+            <dt>Random seed</dt><dd>Starting value for the pseudo-random sequence. The same seed and settings reproduce the same simulated scenario.</dd>
+          </dl>
+        </details>
       </section>
     </section>
 

@@ -4,6 +4,7 @@
 import {
   buildDeckModel,
   classifyAgainstDecks,
+  explainRelevance,
   isScorableUrl,
   normalizeUrl,
   scoreRelevance
@@ -23,6 +24,25 @@ const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/
 const MODEL = 'gemini-3.5-flash-lite';
 const TRACKING_STORAGE_KEY = 'tabDungeonActiveExposure';
 const MAX_TRACKING_ELAPSED_MS = 5 * 60 * 1000;
+const LIVE_TRACE_URL = 'http://127.0.0.1:39147/event';
+const LIVE_TRACE_TYPES = new Set([
+  'state-snapshot',
+  'deck-created',
+  'deck-updated',
+  'deck-archived',
+  'deck-restored',
+  'deck-deleted',
+  'card-added',
+  'card-updated',
+  'card-deleted',
+  'due-dates-reset',
+  'review-scheduled',
+  'practice-test-rated',
+  'page-active',
+  'dwell-progress',
+  'page-relevance',
+  'exposure-credit'
+]);
 
 // Study-helper system prompt. Only use information explicitly provided in context.
 // Do not make up statistics, numbers, or facts not given to you.
@@ -61,6 +81,58 @@ let activePage = null;
 const countedTabIds = new Set();
 let deckModelCache = null;
 let deckModelSignature = '';
+let liveTraceConnected = null;
+let liveTraceQueue = Promise.resolve();
+
+function isLiveTraceEvent(event) {
+  return Boolean(event && typeof event === 'object' && LIVE_TRACE_TYPES.has(event.type));
+}
+
+async function forwardLiveTraceEvent(event) {
+  if (!chrome.runtime.id || !isLiveTraceEvent(event)) return false;
+  try {
+    const response = await fetch(LIVE_TRACE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(event)
+    });
+    if (!response.ok) throw new Error(`Trace listener returned HTTP ${response.status}.`);
+    if (liveTraceConnected === false) {
+      console.info('[TabDungeon] Live trace listener reconnected.');
+    }
+    liveTraceConnected = true;
+    return true;
+  } catch (error) {
+    if (liveTraceConnected !== false) {
+      console.warn(`[TabDungeon] Live trace is unavailable (${error.message}). Start it with "npm run trace".`);
+    }
+    liveTraceConnected = false;
+    return false;
+  }
+}
+
+function sendLiveTraceEvent(event) {
+  const pending = liveTraceQueue.then(() => forwardLiveTraceEvent(event));
+  liveTraceQueue = pending.then(() => undefined, () => undefined);
+  return pending;
+}
+
+function traceLiveEvent(type, details = {}) {
+  void sendLiveTraceEvent({
+    type,
+    timestamp: Date.now(),
+    ...details
+  });
+}
+
+function getPageHost(url) {
+  try {
+    return new URL(url).hostname || 'unknown host';
+  } catch (error) {
+    console.warn('[TabDungeon] Could not parse active page URL for live trace:', error.message);
+    return 'unknown host';
+  }
+}
 
 async function getDeckModels(studyState = null) {
   const state = studyState || (await chrome.storage.local.get('studyState')).studyState || { decks: [], cards: [] };
@@ -146,6 +218,14 @@ async function isTrackedPageActive() {
 
 // Listen for messages from side panel
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'liveTrace') {
+    if (sender.id !== chrome.runtime.id || !isLiveTraceEvent(request.event)) {
+      sendResponse({ success: false, error: 'Invalid live trace event.' });
+      return false;
+    }
+    sendLiveTraceEvent(request.event).then(success => sendResponse({ success }));
+    return true;
+  }
   if (request.action === 'chatWithGuide') {
     handleChatRequest(request.message, sendResponse);
     return true;
@@ -368,8 +448,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   chrome.runtime.sendMessage({ action: 'tabsChanged' }).catch(() => {});
 });
 
-// Accumulate active time and refresh the chatbot context in complete one-minute blocks.
-chrome.alarms.create('minuteUpdate', { periodInMinutes: 1 });
+// Flush dwell in half-minute blocks so exposure credit is visible as it accumulates.
+chrome.alarms.create('minuteUpdate', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name !== 'minuteUpdate') return;
   await rehydrateTrackingState();
@@ -437,6 +517,10 @@ async function beginActivePage(tabId, windowId) {
   });
   focusedWindowId = windowId;
   await persistTrackingState(activePage);
+  traceLiveEvent('page-active', {
+    pageTitle: activePage.metadata.title || 'Untitled',
+    host: getPageHost(tab.url)
+  });
 }
 
 async function flushExposure() {
@@ -447,6 +531,17 @@ async function flushExposure() {
   activePage = advanced.state;
   await persistTrackingState(activePage);
   const dwell = advanced.elapsedMs;
+  if (dwell > 0) {
+    const minimumDwellMs = PARAMS.MIN_DWELL * 1000;
+    traceLiveEvent('dwell-progress', {
+      pageTitle: activePage.metadata?.title || 'Untitled',
+      elapsedMs: dwell,
+      totalDwellMs: activePage.dwellMs,
+      minimumDwellMs,
+      maxElapsedMs: MAX_TRACKING_ELAPSED_MS,
+      thresholdReached: dwell >= minimumDwellMs
+    });
+  }
   if (dwell < PARAMS.MIN_DWELL * 1000) return;
 
   const state = await chrome.storage.local.get(['studyState', 'exposureVisits', 'studyStats']);
@@ -462,22 +557,96 @@ async function flushExposure() {
   let countedExposureDwell = false;
   for (const deck of activeDecks) {
     const cards = cardsByDeck.get(deck.id) || [];
-    const relevance = scoreRelevance(pageMetadata, models.find(model => model.deckId === deck.id), PARAMS);
+    const explanation = explainRelevance(
+      pageMetadata,
+      models.find(model => model.deckId === deck.id),
+      PARAMS
+    );
+    const relevance = {
+      score: explanation.cosine,
+      label: explanation.label,
+      matchedTerms: explanation.matchedTerms
+    };
+    traceLiveEvent('page-relevance', {
+      pageTitle: pageMetadata?.title || 'Untitled',
+      host: getPageHost(activePage.urlKey),
+      dwellMs: activePage.dwellMs,
+      deckId: deck.id,
+      deckName: deck.name,
+      score: relevance.score,
+      label: relevance.label,
+      matchedTerms: relevance.matchedTerms,
+      deckVocabularySize: explanation.deckVocabularySize,
+      pageTokenCount: explanation.tokens.filter(token => token.kept).length,
+      minimumPageTokens: PARAMS.MIN_PAGE_TOKENS,
+      titleWeight: 2,
+      dot: explanation.dot,
+      pageNorm: explanation.pageNorm,
+      deckNorm: explanation.deckNorm,
+      thresholds: explanation.thresholds,
+      tokens: explanation.tokens.slice(0, 40),
+      offTopicTerms: explanation.offTopicTerms.slice(0, 20),
+      termWeights: explanation.rows
+        .filter(row => row.pageTf > 0)
+        .slice(0, 10)
+        .map(row => ({
+          term: row.term,
+          pageTf: row.pageTf,
+          idf: row.idf,
+          pageWeight: row.pageWeight,
+          deckWeight: row.deckWeight,
+          contribution: row.contribution
+        }))
+    });
     if (relevance.label !== 'related') continue;
+    const urlHash = hashUrl(activePage.urlKey || '');
+    const previousVisitDwellMs = Number(visits[`${day}:${deck.id}:${urlHash}`]?.dwellMs) || 0;
     const accumulated = accumulateExposureVisit(visits, {
       dayKey: day,
       deckId: deck.id,
-      urlHash: hashUrl(activePage.urlKey || ''),
+      urlHash,
       dwellIncrementMs: dwell,
       score: relevance.score,
       params: PARAMS
     });
     visits = accumulated.visits;
     const credit = accumulated.credit;
-    if (credit <= 0) continue;
-    for (const card of cards) {
-      card.exposureCredit = clamp((card.exposureCredit || 0) + credit, 0, PARAMS.CREDIT_CAP);
+    const previousCredits = new Map(cards.map(card => [card.id, Number(card.exposureCredit) || 0]));
+    if (credit > 0) {
+      for (const card of cards) {
+        card.exposureCredit = clamp((card.exposureCredit || 0) + credit, 0, PARAMS.CREDIT_CAP);
+      }
     }
+    traceLiveEvent('exposure-credit', {
+      deckId: deck.id,
+      deckName: deck.name,
+      score: relevance.score,
+      visitDwellMs: accumulated.dwellMs,
+      previousVisitDwellMs,
+      creditIncrement: credit,
+      creditFormula: 'max(0, LAMBDA * score * (min(totalVisitDwell, T_FULL) - min(previousVisitDwell, T_FULL)) / T_FULL); zero below MIN_DWELL',
+      formulaInputs: {
+        lambda: PARAMS.LAMBDA,
+        score: relevance.score,
+        minimumDwellMs: PARAMS.MIN_DWELL * 1000,
+        fullDwellMs: PARAMS.T_FULL * 1000,
+        previousVisitDwellMs,
+        totalVisitDwellMs: accumulated.dwellMs
+      },
+      cards: cards.map(card => {
+        const creditBefore = previousCredits.get(card.id) || 0;
+        const creditAfter = Number(card.exposureCredit) || 0;
+        return {
+          cardId: card.id,
+          front: card.front,
+          creditBefore,
+          creditAfter,
+          creditAdded: creditAfter - creditBefore,
+          cap: PARAMS.CREDIT_CAP
+        };
+      })
+    });
+    if (credit <= 0) continue;
     countedExposureDwell = true;
   }
   if (countedExposureDwell) stats.exposureMs += dwell;

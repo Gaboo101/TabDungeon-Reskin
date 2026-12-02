@@ -37,7 +37,7 @@ test('stemmer preserves ss, us, and is endings', () => {
   ]);
 });
 
-test('binary-tree page is related to data structures', () => {
+test('binary-tree page is related to data structures', t => {
   const result = scoreRelevance({
     title: 'Binary tree traversal',
     description: 'Learn data structures with nodes, edges, and depth first search.',
@@ -46,6 +46,7 @@ test('binary-tree page is related to data structures', () => {
   assert.equal(result.label, 'related');
   assert.ok(result.score >= 0.25 && result.score <= 1);
   assert.ok(result.matchedTerms.includes('tree'));
+  t.diagnostic(`Page metadata -> ${result.label} (${result.score.toFixed(3)}); matched terms: ${result.matchedTerms.join(', ')}.`);
 });
 
 test('music and shopping pages are not related', () => {

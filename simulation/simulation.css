@@ -39,6 +39,13 @@
   margin: 0;
 }
 
+.help-text {
+  padding: 10px;
+  background: rgba(255, 255, 255, .55);
+  border-left: 4px solid var(--gold);
+  line-height: 1.5;
+}
+
 .simulation-card {
   margin-top: 20px;
   padding: 16px;
@@ -108,7 +115,8 @@
 .results table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 
 .results th,
@@ -117,6 +125,69 @@
   border: 1px solid var(--paper-dark);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.results th {
+  background: var(--paper-dark);
+  color: var(--ink);
+}
+
+.results tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, .45);
+}
+
+.results p {
+  line-height: 1.5;
+}
+
+.result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.result-summary strong,
+.result-summary span {
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, .65);
+  border: 2px solid var(--paper-dark);
+}
+
+.simulation-view label small {
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.simulation-glossary {
+  margin-top: 8px;
+  padding: 10px;
+  border: 2px solid var(--paper-dark);
+  background: rgba(255, 255, 255, .4);
+}
+
+.simulation-glossary summary {
+  color: var(--wood-dark);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simulation-glossary dl {
+  display: grid;
+  grid-template-columns: minmax(130px, .7fr) 2fr;
+  gap: 7px 12px;
+  margin: 12px 0 0;
+  line-height: 1.4;
+}
+
+.simulation-glossary dt {
+  font-weight: 700;
+}
+
+.simulation-glossary dd {
+  margin: 0;
 }
 
 .simulation-tabs {
@@ -201,5 +272,14 @@
 
   .simulation-header {
     display: grid;
+  }
+
+  .simulation-glossary dl {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
+  .simulation-glossary dd {
+    margin-bottom: 8px;
   }
 }

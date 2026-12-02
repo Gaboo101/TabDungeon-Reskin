@@ -19,3 +19,12 @@ test('side panel keeps only the intended compact session stats', () => {
   assert.doesNotMatch(html, /id="study-exposure"/);
   assert.doesNotMatch(html, /id="tab-count"/);
 });
+
+test('active study context hover keeps its text readable on the light hover background', () => {
+  const styles = fs.readFileSync(new URL('../sidepanel/styles.css', import.meta.url), 'utf8');
+  const hoverRules = [...styles.matchAll(/\.tab-row:hover\s*\{([^}]+)\}/g)];
+  const hoverRule = hoverRules[hoverRules.length - 1];
+
+  assert.ok(hoverRule, 'missing tab-row hover rule');
+  assert.match(hoverRule[1], /color:\s*var\(--ink\)/);
+});

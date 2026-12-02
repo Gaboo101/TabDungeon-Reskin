@@ -20,7 +20,7 @@ test('deck model lookup is scoped outside getAllTabsInfo', () => {
 
 test('background relevance calls pass exported thresholds', () => {
   assert.ok(source.includes('scoreRelevance(request.metadata || {}, models.find(model => model.deckId === request.deckId), PARAMS)'));
-  assert.ok(source.includes('scoreRelevance(pageMetadata, models.find(model => model.deckId === deck.id), PARAMS)'));
+  assert.match(source, /explainRelevance\(\s*pageMetadata,\s*models\.find\(model => model\.deckId === deck\.id\),\s*PARAMS\s*\)/);
 });
 
 test('tracking state survives restarts and caps sleeping elapsed time', () => {

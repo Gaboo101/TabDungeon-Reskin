@@ -708,6 +708,10 @@ small,
   box-shadow: 2px 3px 0 rgba(75, 101, 101, .18);
 }
 
+.tab-row:hover {
+  color: var(--ink);
+}
+
 .chat-messages {
   flex: 1 1 auto;
   min-height: 120px;

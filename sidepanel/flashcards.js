@@ -1,5 +1,6 @@
 import { PARAMS } from '../core/params.js';
 import { calculateReview, isDue } from '../core/scheduler.js';
+import { createStudySnapshot, emitLiveTrace } from '../core/live-trace.js';
 import { loadStudyState, saveStudyState } from '../state/study-state.js';
 import {
   getActiveDecks,
@@ -90,8 +91,18 @@ export function setupCards($, runtime, gameController) {
     dueInput.setAttribute('aria-label', `Exam date for ${deck.name}`);
     dueInput.value = examTimestamp ? new Date(examTimestamp).toISOString().slice(0, 10) : '';
     dueInput.addEventListener('change', async () => {
+      const previousExamDate = deck.examDate || null;
       deck.examDate = dueInput.value ? new Date(`${dueInput.value}T23:59:59.999`).getTime() : null;
       if (!await persistStudyState()) return;
+      const cardsByDeck = groupCardsByDeck(state.cards || []);
+      void emitLiveTrace({
+        type: 'deck-updated',
+        deckId: deck.id,
+        name: deck.name,
+        before: { examDate: previousExamDate },
+        after: { examDate: deck.examDate || null },
+        cardCount: (cardsByDeck.get(deck.id) || []).length
+      });
       $('deck-editor-status').textContent = 'Exam date updated.';
       renderDeckList();
     });
@@ -225,13 +236,60 @@ export function setupCards($, runtime, gameController) {
     if (!activeCard) return;
     const deck = state.decks.find(item => item.id === activeCard.deckId);
     const now = Date.now();
+    const isPracticeTest = Boolean(testSession);
     const activeCardsBeforeReview = getActiveCards(state);
     const dueBeforeReview = activeCardsBeforeReview.filter(card => card.deckId === activeCard.deckId && isDue(card, now)).length;
-    const tierCard = { ...activeCard };
-    const updated = calculateReview(activeCard, quality, { now, deck, params: PARAMS });
-    state.cards = state.cards.map(card => card.id === activeCard.id ? updated : card);
-    state.history.push({ cardId: activeCard.id, quality, reviewedAt: new Date().toISOString(), schedule: updated.schedule });
-    if (!await persistStudyState()) return;
+    const reviewedCard = { ...activeCard };
+    const scheduled = calculateReview(activeCard, quality, { now, deck, params: PARAMS });
+    const updated = isPracticeTest
+      ? { ...activeCard }
+      : scheduled;
+    if (isPracticeTest) {
+      void emitLiveTrace({
+        type: 'practice-test-rated',
+        deckId: deck?.id,
+        deckName: deck?.name || 'Unknown deck',
+        quality: Number(quality),
+        exposureCredit: reviewedCard.exposureCredit || 0,
+        card: { cardId: reviewedCard.id, front: reviewedCard.front },
+        before: {
+          baseInterval: reviewedCard.baseInterval,
+          interval: reviewedCard.interval,
+          dueAt: reviewedCard.dueAt
+        },
+        after: {
+          baseInterval: scheduled.baseInterval,
+          interval: scheduled.interval,
+          dueAt: scheduled.dueAt,
+          schedule: scheduled.schedule
+        },
+        steps: scheduled.trace
+      });
+    } else {
+      state.cards = state.cards.map(card => card.id === activeCard.id ? updated : card);
+      state.history.push({ cardId: activeCard.id, quality, reviewedAt: new Date().toISOString(), schedule: updated.schedule });
+      if (!await persistStudyState()) return;
+      void emitLiveTrace({
+        type: 'review-scheduled',
+        deckId: deck?.id,
+        deckName: deck?.name || 'Unknown deck',
+        quality: Number(quality),
+        exposureCredit: reviewedCard.exposureCredit || 0,
+        card: { cardId: reviewedCard.id, front: reviewedCard.front },
+        before: {
+          baseInterval: reviewedCard.baseInterval,
+          interval: reviewedCard.interval,
+          dueAt: reviewedCard.dueAt
+        },
+        after: {
+          baseInterval: updated.baseInterval,
+          interval: updated.interval,
+          dueAt: updated.dueAt,
+          schedule: updated.schedule
+        },
+        steps: updated.trace
+      });
+    }
     const activeCardsAfterReview = getActiveCards(state);
     const dueCardsRemaining = activeCardsAfterReview.filter(card => isDue(card, now)).length;
     const repeatCard = Number(quality) === 1;
@@ -241,7 +299,7 @@ export function setupCards($, runtime, gameController) {
     const gameEvent = {
       cardId: activeCard.id,
       deckId: activeCard.deckId,
-      card: tierCard,
+      card: reviewedCard,
       deck,
       quality,
       dueRemainingInDeck: activeCardsAfterReview.filter(card => card.deckId === activeCard.deckId && isDue(card, now)).length,
@@ -336,7 +394,7 @@ export function setupCards($, runtime, gameController) {
       $('deck-editor-status').textContent = 'Enter a topic for the new deck.';
       return;
     }
-    state.decks.push({
+    const deck = {
       id: `deck-${Date.now()}`,
       name,
       description: '',
@@ -344,10 +402,18 @@ export function setupCards($, runtime, gameController) {
       color: 'forest',
       icon: 'book',
       examDate: null
-    });
+    };
+    state.decks.push(deck);
     deckPage = 0;
     $('new-deck-name').value = '';
     if (!await persistStudyState()) return;
+    void emitLiveTrace({
+      type: 'deck-created',
+      deckId: deck.id,
+      name: deck.name,
+      examDate: deck.examDate,
+      cardCount: 0
+    });
     $('deck-editor-status').textContent = 'Deck added.';
     render();
   });
@@ -355,6 +421,7 @@ export function setupCards($, runtime, gameController) {
   return {
     async load() {
       state = await loadStudyState();
+      void emitLiveTrace(createStudySnapshot(state));
       render();
     },
     async refresh() {

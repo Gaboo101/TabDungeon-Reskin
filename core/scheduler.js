@@ -60,7 +60,14 @@ export function calculateReview(card, quality, ctx) {
     id: 'exposure-multiplier',
     label: 'Exposure multiplier',
     formula: 'one-sided: clamp(1 + GAMMA*credit, 1, MAX_MULT)',
-    inputs: { credit, gamma: params.GAMMA, maxMult: params.MAX_MULT, twoSided: params.twoSided === true },
+    inputs: {
+      credit,
+      gamma: params.GAMMA,
+      maxMult: params.MAX_MULT,
+      minMult: params.MIN_MULT,
+      e0: params.E0,
+      twoSided: params.twoSided === true
+    },
     result: multiplier
   };
   let deadlineCap = null;

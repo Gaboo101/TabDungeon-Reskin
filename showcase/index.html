@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prepare TabDungeon Showcase</title>
+  <link rel="stylesheet" href="../sidepanel/styles.css">
+  <link rel="stylesheet" href="showcase.css">
+</head>
+<body class="showcase-page">
+  <main class="showcase-card">
+    <p class="eyebrow">TABDUNGEON STUDY KIT</p>
+    <h1>Prepare demo data</h1>
+    <p>Set up one of your existing active decks to demonstrate due reviews, exposure credit, the exam deadline cap, and live algorithm traces.</p>
+
+    <label for="showcase-deck">Use an existing deck</label>
+    <select id="showcase-deck"></select>
+    <div id="showcase-preview" class="showcase-preview" aria-live="polite"></div>
+
+    <div class="showcase-warning">
+      <strong>Temporary data change</strong>
+      <p>The selected deck’s exam date, two review schedules, due dates, and exposure credit will be adjusted for the demo. Other decks and card text are preserved. A local backup is saved first; restoring replaces changes made after setup.</p>
+    </div>
+
+    <div class="showcase-actions">
+      <button id="prepare-showcase" type="button" disabled>Back up and prepare showcase</button>
+      <button id="restore-showcase" type="button" class="restore" hidden>Restore original study data</button>
+      <button id="back-to-manager" type="button" class="secondary">Back to Deck Manager</button>
+    </div>
+    <p id="showcase-status" role="status" aria-live="polite"></p>
+  </main>
+  <script type="module" src="showcase.js"></script>
+</body>
+</html>

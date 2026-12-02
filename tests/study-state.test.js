@@ -29,9 +29,11 @@ test('loadStudyState migrates the original focus/web seed to the current default
 
   assert.deepEqual(
     state.decks.map(deck => deck.id),
-    ['software-design-concepts', 'software-architecture', 'design-elements-analysis']
+    ['software-design-concepts', 'software-architecture']
   );
   assert.ok(state.cards.length > 0);
+  assert.equal(state.decks.some(deck => deck.id === 'design-elements-analysis'), false);
+  assert.equal(state.cards.some(card => card.id.startsWith('analysis-')), false);
   assert.ok(state.cards.every(card => card.easeFactor === 2.5 && card.exposureCredit === 0));
   assert.equal(storage.writes.length, 1);
   assert.deepEqual(storage.writes[0].studyState, state);

@@ -23,6 +23,13 @@
   border-bottom: 4px solid var(--wood);
 }
 
+.manager-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .manager-header h1 {
   margin: 4px 0;
   color: var(--wood-dark);
@@ -274,6 +281,10 @@
 
   .manager-header {
     display: grid;
+  }
+
+  .manager-header-actions {
+    justify-content: flex-start;
   }
 
   .manager-toolbar {

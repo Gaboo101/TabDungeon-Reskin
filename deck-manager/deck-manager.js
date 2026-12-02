@@ -2,6 +2,7 @@ import { createCard, loadStudyState, saveStudyState, STORAGE_KEY } from '../stat
 import { createButton, createInput } from '../dom.js';
 import { isDue } from '../core/scheduler.js';
 import { removeExposureVisitsForDeck } from '../core/exposure.js';
+import { createStudySnapshot, emitLiveTrace } from '../core/live-trace.js';
 import {
   DECK_COLOR_OPTIONS,
   DECK_ICON_OPTIONS,
@@ -201,6 +202,10 @@ function renderDeckContents(deck, content, stats) {
   actions.append(saveDeck, resetDueDates, archiveAction);
   saveDeck.addEventListener('click', async () => {
     if (!name.value.trim()) return setStatus('Deck name cannot be empty.');
+    const previous = {
+      name: deck.name,
+      examDate: deck.examDate || null
+    };
     deck.name = name.value.trim();
     deck.description = description.value.trim();
     deck.keywords = keywords.value.trim();
@@ -208,14 +213,34 @@ function renderDeckContents(deck, content, stats) {
     deck.color = color.value;
     deck.icon = icon.value;
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'deck-updated',
+      deckId: deck.id,
+      name: deck.name,
+      before: previous,
+      after: { name: deck.name, examDate: deck.examDate || null },
+      cardCount: (stats.cardsByDeck.get(deck.id) || []).length
+    });
     setStatus('Deck saved.');
     render();
   });
 
   resetDueDates.addEventListener('click', async () => {
     if (!confirm(`Reset the review dates for every card in "${deck.name}"?`)) return;
-    (stats.cardsByDeck.get(deck.id) || []).forEach(card => { card.dueAt = 0; });
+    const cards = stats.cardsByDeck.get(deck.id) || [];
+    const previousDueDates = cards.map(card => ({
+      cardId: card.id,
+      front: card.front,
+      previousDueAt: card.dueAt || 0
+    }));
+    cards.forEach(card => { card.dueAt = 0; });
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'due-dates-reset',
+      deckId: deck.id,
+      deckName: deck.name,
+      cards: previousDueDates
+    });
     setStatus('Due dates reset.');
     render();
   });
@@ -224,6 +249,7 @@ function renderDeckContents(deck, content, stats) {
     if (isDeckArchived(deck)) {
       delete deck.archivedAt;
       if (!await persistState()) return;
+      void emitLiveTrace({ type: 'deck-restored', deckId: deck.id, name: deck.name });
       document.getElementById('deck-view').value = 'active';
       expandedDeckId = deck.id;
       setStatus('Deck restored. Its saved review schedule is unchanged.');
@@ -233,6 +259,7 @@ function renderDeckContents(deck, content, stats) {
     if (!confirm(`Archive "${deck.name}"? It will be hidden from studying until restored.`)) return;
     deck.archivedAt = Date.now();
     if (!await persistState()) return;
+    void emitLiveTrace({ type: 'deck-archived', deckId: deck.id, name: deck.name });
     expandedDeckId = null;
     setStatus('Deck archived. Its cards and schedule were preserved.');
     render();
@@ -244,9 +271,11 @@ function renderDeckContents(deck, content, stats) {
       if (!confirm(`Permanently delete "${deck.name}" and all ${stats.cardsByDeck.get(deck.id)?.length || 0} of its cards? This cannot be undone.`)) return;
       const nextState = deleteArchivedDeck(state, deck.id);
       if (!nextState) return setStatus('Only archived decks can be permanently deleted.');
+      const deletedDeck = { deckId: deck.id, name: deck.name };
       state = nextState;
       if (expandedDeckId === deck.id) expandedDeckId = null;
       if (!await persistState({ deletedDeckId: deck.id })) return;
+      void emitLiveTrace({ type: 'deck-deleted', ...deletedDeck });
       setStatus('Archived deck and its cards permanently deleted.');
       render();
     });
@@ -306,14 +335,21 @@ function renderCardPage(deck, content, cards) {
   const addCard = createButton('+ Add card');
   addCard.addEventListener('click', async () => {
     if (!newFront.value.trim() || !newBack.value.trim()) return setStatus('Add both a question and answer.');
-    state.cards.push(createCard({
+    const card = createCard({
       id: `card-${Date.now()}`,
       deckId: deck.id,
       front: newFront.value.trim(),
       back: newBack.value.trim()
-    }));
+    });
+    state.cards.push(card);
     cardPageByDeck.set(deck.id, Math.floor((cards.length) / CARD_PAGE_SIZE));
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'card-added',
+      deckId: deck.id,
+      deckName: deck.name,
+      card: { cardId: card.id, front: card.front }
+    });
     setStatus('Card added.');
     render();
   });
@@ -348,14 +384,28 @@ function renderCard(card) {
   const deleteCard = createButton('Delete card', 'danger');
   saveCard.addEventListener('click', async () => {
     if (!front.value.trim() || !back.value.trim()) return setStatus('A card needs a question and answer.');
+    const previousFront = card.front;
     card.front = front.value.trim();
     card.back = back.value.trim();
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'card-updated',
+      deckId: card.deckId,
+      deckName: state.decks.find(item => item.id === card.deckId)?.name || 'Unknown deck',
+      card: { cardId: card.id, front: card.front, previousFront }
+    });
     setStatus('Card saved.');
   });
   deleteCard.addEventListener('click', async () => {
+    const deletedCard = { cardId: card.id, front: card.front };
     state.cards = state.cards.filter(item => item.id !== card.id);
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'card-deleted',
+      deckId: card.deckId,
+      deckName: state.decks.find(item => item.id === card.deckId)?.name || 'Unknown deck',
+      card: deletedCard
+    });
     setStatus('Card deleted.');
     render();
   });
@@ -442,6 +492,7 @@ async function notifyStudyStateChanged() {
 
 document.addEventListener('DOMContentLoaded', async () => {
   state = await loadStudyState();
+  void emitLiveTrace(createStudySnapshot(state));
   render();
   await updateStorageUsage();
   document.getElementById('deck-view').addEventListener('change', () => {
@@ -460,23 +511,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('add-deck').addEventListener('click', async () => {
     const field = document.getElementById('new-deck-name');
     if (!field.value.trim()) return setStatus('Enter a topic for the new deck.');
-    const id = `deck-${Date.now()}`;
-    state.decks.push({
-      id,
+    const deck = {
+      id: `deck-${Date.now()}`,
       name: field.value.trim(),
       description: '',
       keywords: '',
       color: DECK_COLOR_OPTIONS[0].value,
       icon: DECK_ICON_OPTIONS[0].value,
       examDate: null
-    });
+    };
+    state.decks.push(deck);
     field.value = '';
     document.getElementById('deck-view').value = 'active';
     deckPage = 0;
-    expandedDeckId = id;
+    expandedDeckId = deck.id;
     if (!await persistState()) return;
+    void emitLiveTrace({
+      type: 'deck-created',
+      deckId: deck.id,
+      name: deck.name,
+      examDate: deck.examDate,
+      cardCount: 0
+    });
     setStatus('Deck created.');
     render();
   });
   document.getElementById('back-to-sidepanel').addEventListener('click', () => window.close());
+  document.getElementById('prepare-showcase').addEventListener('click', () => {
+    window.location.href = chrome.runtime.getURL('showcase/index.html');
+  });
 });

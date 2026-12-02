@@ -45,12 +45,13 @@ async function boot(pageKey, shared = null) {
 const credit = env => env.local.studyState.cards[0].exposureCredit || 0;
 const flush = env => env.L.alarm.at(-1)({ name: 'minuteUpdate' });
 
-test('100 s on a related page records exposure credit (no runtime error)', async () => {
+test('100 s on a related page records exposure credit (no runtime error)', async t => {
   const env = await boot('observer');
   await env.L.activated[0]({ tabId: 1, windowId: 1 });
   env.clock.now += 100_000;
   await flush(env);
   assert.ok(credit(env) > 0.15 && credit(env) < 0.3, `credit was ${credit(env)}`);
+  t.diagnostic(`Related page -> ${credit(env).toFixed(3)} card exposure credit after 100 s active dwell.`);
 });
 
 test('a stay under MIN_DWELL earns nothing', async () => {
